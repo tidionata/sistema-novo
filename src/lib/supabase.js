@@ -129,15 +129,18 @@ export const sociosService = {
         .order('codigo', { ascending: true });
 
       if (error) {
-        console.warn('[Supabase] Tabela socios ainda não existe ou sem permissão. Usando dados locais.', error.message);
+        console.warn('[Supabase] Tabela socios ainda não existe ou sem permissão.', error.message);
+        if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
         return initialSocios;
       }
       if (data && data.length > 0) {
         return data.map(mapSocioFromDb);
       }
+      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
       return initialSocios;
     } catch (err) {
       console.warn('[Supabase] Erro ao buscar socios. Fallback local:', err);
+      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
       return initialSocios;
     }
   },
@@ -154,7 +157,6 @@ export const sociosService = {
       return (data && data[0]) ? mapSocioFromDb(data[0]) : socio;
     } catch (err) {
       console.error('[Supabase] Erro ao salvar socio no banco:', err);
-      // Retorna o objeto em memória para não quebrar a UI
       return socio;
     }
   },
@@ -180,18 +182,21 @@ export const financeiroService = {
       const { data, error } = await supabase
         .from('faturas')
         .select('*')
-        .order('num_ordem', { ascending: true });
+        .order('num_ordem', { ascending: false });
 
       if (error) {
-        console.warn('[Supabase] Tabela faturas ainda não existe. Usando dados locais.', error.message);
+        console.warn('[Supabase] Tabela faturas ainda não existe.', error.message);
+        if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
         return initialFaturas;
       }
       if (data && data.length > 0) {
         return data.map(mapFaturaFromDb);
       }
+      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
       return initialFaturas;
     } catch (err) {
       console.warn('[Supabase] Erro ao buscar faturas:', err);
+      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
       return initialFaturas;
     }
   },
@@ -288,10 +293,14 @@ export const consultasService = {
         .select('*')
         .order('data', { ascending: false });
 
-      if (error || !data || data.length === 0) return null;
-      return data;
+      if (error) {
+        if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
+        return null;
+      }
+      if (data) return data;
+      return [];
     } catch {
-      return null;
+      return localStorage.getItem('abn_sistema_limpo') === 'true' ? [] : null;
     }
   },
 
@@ -309,7 +318,7 @@ export const consultasService = {
         status: consulta.status || 'Agendado',
         observacoes: consulta.observacoes || null
       };
-      if (consulta.id && typeof consulta.id === 'number' && consulta.id < 1000000) {
+      if (consulta.id && typeof consulta.id === 'number' && consulta.id < 1000000000) {
         payload.id = consulta.id;
       }
       const { data, error } = await supabase
@@ -318,7 +327,30 @@ export const consultasService = {
         .select();
 
       if (error) throw error;
-      return (data && data[0]) ? data[0] : consulta;
+      const salvo = (data && data[0]) ? data[0] : consulta;
+
+      // INTEGRAÇÃO FINANCEIRA AUTOMÁTICA:
+      // Se a consulta possui valor particular (ex: R$ 150), lança a fatura no Financeiro
+      if (Number(salvo.valor) > 0) {
+        try {
+          const numOrdemFatura = Number(salvo.id) * 1000 + 1;
+          const faturaPayload = {
+            num_ordem: numOrdemFatura,
+            num_fatura: Number(salvo.id),
+            duplicata: 1,
+            valor_duplicata: Number(salvo.valor),
+            dt_vencimento: salvo.data,
+            dt_pago: (salvo.status === 'Concluído' || salvo.status === 'Atendido') ? salvo.data : null,
+            status: (salvo.status === 'Concluído' || salvo.status === 'Atendido') ? 'Pago' : 'Pendente',
+            socio_codigo: Number(salvo.id)
+          };
+          await supabase.from('faturas').upsert(faturaPayload, { onConflict: 'num_ordem' });
+        } catch (fErr) {
+          console.warn('[Financeiro] Falha ao sincronizar fatura da consulta:', fErr);
+        }
+      }
+
+      return salvo;
     } catch (err) {
       console.error('[Supabase] Erro ao salvar consulta:', err);
       return consulta;
@@ -329,6 +361,10 @@ export const consultasService = {
     try {
       const { error } = await supabase.from('consultas').delete().eq('id', id);
       if (error) throw error;
+      // Remove fatura vinculada se existir
+      try {
+        await supabase.from('faturas').delete().eq('num_ordem', Number(id) * 1000 + 1);
+      } catch {}
       return true;
     } catch (err) {
       console.error('[Supabase] Erro ao excluir consulta:', err);
@@ -777,6 +813,46 @@ export const checkDatabaseStatus = async () => {
       tables: {},
       message: err.message
     };
+  }
+};
+
+// ==========================================
+// SERVIÇO DE RESET / INICIAR SISTEMA DO ZERO
+// ==========================================
+
+export const systemService = {
+  isCleanMode() {
+    try {
+      return localStorage.getItem('abn_sistema_limpo') === 'true';
+    } catch {
+      return false;
+    }
+  },
+
+  async resetAll() {
+    try {
+      // 1. Apaga agendamentos de teste
+      await supabase.from('consultas').delete().neq('id', 0);
+    } catch {}
+    try {
+      // 2. Apaga faturas antigas
+      await supabase.from('faturas').delete().neq('num_ordem', 0);
+    } catch {}
+    try {
+      // 3. Apaga sócios antigos de demonstração
+      await supabase.from('socios').delete().neq('codigo', 0);
+    } catch {}
+    try {
+      // 4. Apaga prontuários
+      await supabase.from('prontuarios').delete().neq('id', 0);
+    } catch {}
+
+    try {
+      localStorage.setItem('abn_sistema_limpo', 'true');
+      localStorage.removeItem('abn_prontuarios');
+    } catch {}
+
+    return true;
   }
 };
 

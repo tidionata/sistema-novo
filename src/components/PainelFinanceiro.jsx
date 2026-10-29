@@ -3,7 +3,7 @@ import {
   CreditCard, Search, AlertTriangle, CheckCircle, FileText, 
   Printer, Copy, RefreshCw, DollarSign, ArrowUpRight, TrendingUp, Calendar, Check 
 } from 'lucide-react';
-import { financeiroService } from '../lib/supabase';
+import { financeiroService, sociosService, consultasService } from '../lib/supabase';
 import initialSocios from '../socios.json';
 
 const parseFaturaDate = (dtValue) => {
@@ -55,19 +55,10 @@ const getDefaultNovoVencimento = () => {
 
 const SOCIOS_COM_NOME = initialSocios.filter(s => s.nNome && s.nNome.trim().length > 2);
 
-const getSocioDaFatura = (fatura) => {
-  if (!fatura) return null;
-  const exato = initialSocios.find(s => s['Código'] === fatura.NumFatura && s.nNome && s.nNome.trim().length > 2);
-  if (exato) return exato;
-  if (SOCIOS_COM_NOME.length > 0) {
-    const idx = Math.abs(Number(fatura.NumFatura) || 0) % SOCIOS_COM_NOME.length;
-    return SOCIOS_COM_NOME[idx];
-  }
-  return null;
-};
-
 const PainelFinanceiro = () => {
   const [faturas, setFaturas] = useState([]);
+  const [sociosList, setSociosList] = useState([]);
+  const [consultasList, setConsultasList] = useState([]);
   const [pesquisa, setPesquisa] = useState('');
   const [filtroStatus, setFiltroStatus] = useState('Todos');
   const [faturaSelecionada, setFaturaSelecionada] = useState(null);
@@ -76,13 +67,87 @@ const PainelFinanceiro = () => {
   const [boletoEmitido, setBoletoEmitido] = useState(null);
   const [copiado, setCopiado] = useState(false);
 
-  useEffect(() => {
-    financeiroService.getAll().then(data => {
-      if (data && data.length > 0) {
-        setFaturas(data);
-      }
+  const carregarDadosFinanceiro = () => {
+    Promise.all([
+      financeiroService.getAll(),
+      sociosService.getAll(),
+      consultasService.getAll()
+    ]).then(([fats, socs, cons]) => {
+      const listaFaturas = fats || [];
+      const listaConsultas = cons || [];
+      if (socs) setSociosList(socs);
+      if (cons) setConsultasList(listaConsultas);
+
+      // Garante que qualquer consulta agendada ou concluída com valor > 0 apareça no financeiro
+      const faturasSincronizadas = [...listaFaturas];
+      listaConsultas.forEach(c => {
+        if (Number(c.valor) > 0) {
+          const jaExiste = faturasSincronizadas.some(f => 
+            Number(f.NumFatura) === Number(c.id) || 
+            Number(f.NumOrdem) === Number(c.id) * 1000 + 1
+          );
+          if (!jaExiste) {
+            faturasSincronizadas.unshift({
+              NumOrdem: Number(c.id) * 1000 + 1,
+              NumFatura: Number(c.id),
+              Duplicata: 1,
+              ValorDuplicata: Number(c.valor),
+              dtVencimento: c.data,
+              dtPago: (c.status === 'Concluído' || c.status === 'Atendido') ? c.data : null,
+              Descontos: 0,
+              status: (c.status === 'Concluído' || c.status === 'Atendido') ? 'Pago' : 'Pendente',
+              pacienteNome: c.paciente,
+              origem: 'consulta'
+            });
+          }
+        }
+      });
+
+      setFaturas(faturasSincronizadas);
     }).catch(err => console.error("Erro ao carregar financeiro", err));
+  };
+
+  useEffect(() => {
+    carregarDadosFinanceiro();
   }, []);
+
+  const getSocioDaFatura = (fatura) => {
+    if (!fatura) return null;
+
+    if (fatura.pacienteNome) {
+      return { nNome: fatura.pacienteNome, CPF: 'Particular', Tel: 'Consulta Médica' };
+    }
+
+    const consulta = consultasList.find(c => Number(c.id) === Number(fatura.NumFatura));
+    if (consulta) {
+      return {
+        nNome: consulta.paciente,
+        CPF: consulta.carteirinha || 'Particular',
+        Tel: consulta.profissional ? `Dr(a). ${consulta.profissional}` : 'Consulta Médica',
+        consulta
+      };
+    }
+
+    const socioDb = sociosList.find(s => Number(s['Código'] || s.codigo) === Number(fatura.NumFatura));
+    if (socioDb && socioDb.nNome && socioDb.nNome.trim().length > 2) {
+      return socioDb;
+    }
+
+    if (localStorage.getItem('abn_sistema_limpo') !== 'true') {
+      const exato = initialSocios.find(s => s['Código'] === fatura.NumFatura && s.nNome && s.nNome.trim().length > 2);
+      if (exato) return exato;
+      if (SOCIOS_COM_NOME.length > 0) {
+        const idx = Math.abs(Number(fatura.NumFatura) || 0) % SOCIOS_COM_NOME.length;
+        return SOCIOS_COM_NOME[idx];
+      }
+    }
+
+    return {
+      nNome: `Paciente / Fatura #${fatura.NumFatura}`,
+      CPF: 'Não informado',
+      Tel: '-'
+    };
+  };
 
   const handleAbrirDetalhes = (fatura) => {
     setFaturaSelecionada(fatura);

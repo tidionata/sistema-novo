@@ -35,17 +35,17 @@ const Agenda = () => {
 
   useEffect(() => {
     consultasService.getAll().then(data => {
-      if (data && data.length > 0) {
+      if (Array.isArray(data)) {
         setConsultas(data);
       }
     });
   }, []);
 
   const consultasFiltradas = consultas.filter(c => 
-    c.paciente.toLowerCase().includes(pesquisa.toLowerCase()) || 
-    c.profissional.toLowerCase().includes(pesquisa.toLowerCase()) ||
-    c.modalidade.toLowerCase().includes(pesquisa.toLowerCase()) ||
-    c.data.includes(pesquisa)
+    (c.paciente || '').toLowerCase().includes(pesquisa.toLowerCase()) || 
+    (c.profissional || '').toLowerCase().includes(pesquisa.toLowerCase()) ||
+    (c.modalidade || '').toLowerCase().includes(pesquisa.toLowerCase()) ||
+    (c.data || '').includes(pesquisa)
   );
 
   const handleAlterarStatus = async (id, novoStatus) => {

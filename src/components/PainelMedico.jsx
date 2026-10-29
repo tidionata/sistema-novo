@@ -35,7 +35,9 @@ const getHojeString = () => {
 };
 
 const PainelMedico = ({ currentUser, isAdminView = false }) => {
-  const [medicoAtivo, setMedicoAtivo] = useState(currentUser?.nome || 'Dr. João Silva');
+  const [medicoAtivo, setMedicoAtivo] = useState(
+    currentUser?.cargo === 'medico' ? currentUser.nome : 'Todos'
+  );
   const [listaMedicos, setListaMedicos] = useState([]);
   const [consultas, setConsultas] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -86,6 +88,8 @@ const PainelMedico = ({ currentUser, isAdminView = false }) => {
       const data = await consultasService.getAll();
       if (data && data.length > 0) {
         setConsultas(data);
+      } else {
+        setConsultas([]);
       }
     } catch (err) {
       console.error('Erro ao carregar consultas:', err);
@@ -100,8 +104,9 @@ const PainelMedico = ({ currentUser, isAdminView = false }) => {
 
   // Filtra consultas pelo médico ativo
   const consultasDoMedico = consultas.filter(c => {
+    if (!medicoAtivo || medicoAtivo === 'Todos') return true;
     const nomeM = (c.profissional || '').toLowerCase();
-    const termo = (medicoAtivo || '').toLowerCase();
+    const termo = medicoAtivo.toLowerCase().replace('dr. ', '').replace('dra. ', '').trim();
     return nomeM.includes(termo) || termo.includes(nomeM);
   });
 
@@ -292,6 +297,7 @@ const PainelMedico = ({ currentUser, isAdminView = false }) => {
                 cursor: 'pointer'
               }}
             >
+              <option value="Todos">👨‍⚕️ Todos os Médicos (Visão Geral)</option>
               {listaMedicos.length > 0 ? (
                 listaMedicos.map(m => (
                   <option key={m.id} value={m.nome}>{m.nome} ({m.especialidade})</option>
@@ -1125,12 +1131,13 @@ const PainelMedico = ({ currentUser, isAdminView = false }) => {
       {/* MODAL DE NOVO AGENDAMENTO RÁPIDO */}
       {isNovoAgendamentoOpen && (
         <ConsultaForm
-          consulta={{
+          initialData={{
             data: dataSelecionada,
             hora: '14:00',
-            profissional: medicoAtivo,
+            profissional: (medicoAtivo && medicoAtivo !== 'Todos') ? medicoAtivo : (listaMedicos[0]?.nome || 'Dr. João Silva'),
             modalidade: 'Clínico Geral',
-            convenio: 'Particular'
+            convenio: 'Particular',
+            valor: 150
           }}
           onSave={async (novaConsulta) => {
             await consultasService.save(novaConsulta);
@@ -1138,6 +1145,7 @@ const PainelMedico = ({ currentUser, isAdminView = false }) => {
             setIsNovoAgendamentoOpen(false);
           }}
           onCancel={() => setIsNovoAgendamentoOpen(false)}
+          onClose={() => setIsNovoAgendamentoOpen(false)}
         />
       )}
 

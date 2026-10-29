@@ -17,7 +17,7 @@ import PainelFinanceiro from './components/PainelFinanceiro';
 import UsuariosModal from './components/UsuariosModal';
 import LoginScreen from './components/LoginScreen';
 
-import { sociosService, checkDatabaseStatus } from './lib/supabase';
+import { sociosService, checkDatabaseStatus, systemService } from './lib/supabase';
 import initialSocios from './socios.json';
 import './index.css';
 
@@ -697,26 +697,97 @@ const App = () => {
             <Route path="/config" element={
               <div className="page-content">
                 <h2>Configurações do Sistema</h2>
-                <p className="subtitle">Gerencie configurações globais e permissões</p>
-                <div style={{ marginTop: '20px' }}>
-                  <button
-                    onClick={() => setIsUsuariosModalOpen(true)}
-                    style={{
-                      background: 'var(--accent-primary)',
-                      color: 'white',
-                      border: 'none',
-                      padding: '12px 20px',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      fontWeight: 600,
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '8px'
-                    }}
-                  >
-                    <KeyRound size={18} />
-                    Gerenciar Contas de Acesso no Banco
-                  </button>
+                <p className="subtitle">Gerencie configurações globais, permissões e integridade do banco</p>
+                <div style={{ marginTop: '24px', display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '600px' }}>
+                  
+                  <div className="glass-card" style={{ padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <h3 style={{ margin: '0 0 6px 0', fontSize: '1.05rem' }}>Contas de Acesso</h3>
+                      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Cadastre novos médicos, atendentes e administradores no banco.</p>
+                    </div>
+                    <button
+                      onClick={() => setIsUsuariosModalOpen(true)}
+                      style={{
+                        background: 'var(--accent-primary)',
+                        color: 'white',
+                        border: 'none',
+                        padding: '10px 18px',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                        fontSize: '0.85rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}
+                    >
+                      <KeyRound size={16} />
+                      Gerenciar
+                    </button>
+                  </div>
+
+                  <div className="glass-card" style={{ padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <div>
+                      <h3 style={{ margin: '0 0 6px 0', fontSize: '1.05rem' }}>Status e Sincronização do Supabase</h3>
+                      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Verifique a conexão das 7 tabelas e sincronize esquemas.</p>
+                    </div>
+                    <button
+                      onClick={() => setIsDbModalOpen(true)}
+                      style={{
+                        background: 'rgba(255,255,255,0.08)',
+                        color: 'white',
+                        border: '1px solid var(--border-color)',
+                        padding: '10px 18px',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                        fontSize: '0.85rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px'
+                      }}
+                    >
+                      <Database size={16} />
+                      Verificar Banco
+                    </button>
+                  </div>
+
+                  <div className="glass-card" style={{ padding: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderColor: 'rgba(239, 68, 68, 0.3)', background: 'rgba(239, 68, 68, 0.04)' }}>
+                    <div>
+                      <h3 style={{ margin: '0 0 6px 0', fontSize: '1.05rem', color: '#f87171' }}>Zerar Sistema e Iniciar do Zero</h3>
+                      <p style={{ margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Apaga os dados de teste antigos (sócios de 2011, faturas antigas) para cadastrar dados 100% reais.</p>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        const confirmou = window.confirm(
+                          "⚠️ ATENÇÃO: Deseja realmente zerar todos os dados antigos (sócios de teste de 2011, faturas antigas e consultas de teste)?\n\nEssa ação deixará o sistema totalmente limpo e pronto para novos cadastros reais!"
+                        );
+                        if (confirmou) {
+                          await systemService.resetAll();
+                          alert('✅ Sistema limpo com sucesso!');
+                          window.location.reload();
+                        }
+                      }}
+                      style={{
+                        background: 'rgba(239, 68, 68, 0.2)',
+                        color: '#f87171',
+                        border: '1px solid rgba(239, 68, 68, 0.4)',
+                        padding: '10px 18px',
+                        borderRadius: '8px',
+                        cursor: 'pointer',
+                        fontWeight: 600,
+                        fontSize: '0.85rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '8px',
+                        whiteSpace: 'nowrap'
+                      }}
+                    >
+                      <Trash2 size={16} />
+                      Zerar Tudo
+                    </button>
+                  </div>
+
                 </div>
               </div>
             } />

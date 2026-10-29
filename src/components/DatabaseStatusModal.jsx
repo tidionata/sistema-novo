@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
-import { Database, CheckCircle, AlertTriangle, RefreshCw, Copy, Check, ExternalLink, X, Shield, Stethoscope } from 'lucide-react';
-import { checkDatabaseStatus, supabase } from '../lib/supabase';
+import { Database, CheckCircle, AlertTriangle, RefreshCw, Copy, Check, ExternalLink, X, Shield, Stethoscope, Trash2 } from 'lucide-react';
+import { checkDatabaseStatus, supabase, systemService } from '../lib/supabase';
 import initialSocios from '../socios.json';
 import initialFaturas from '../financeiro.json';
 
 const DatabaseStatusModal = ({ isOpen, onClose, onDataSynced }) => {
   const [status, setStatus] = useState({ loading: true, connected: false, tablesCreated: false, tables: {}, sociosCount: 0, message: '' });
   const [syncing, setSyncing] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState(null);
 
@@ -113,6 +114,36 @@ const DatabaseStatusModal = ({ isOpen, onClose, onDataSynced }) => {
       });
     } finally {
       setSyncing(false);
+    }
+  };
+
+  const handleResetAll = async () => {
+    const confirmou = window.confirm(
+      "⚠️ ATENÇÃO: Tem certeza que deseja ZERAR TODOS OS DADOS?\n\nIsso irá apagar os sócios de teste antigos (de 2011), as faturas antigas e consultas de teste, permitindo começar o sistema 100% limpo com dados reais no banco de dados.\n\nEsta ação não pode ser desfeita!"
+    );
+    if (!confirmou) return;
+
+    setResetting(true);
+    setFeedback(null);
+    try {
+      await systemService.resetAll();
+      setFeedback({
+        type: 'success',
+        text: 'Sistema e banco de dados zerados com sucesso! O sistema agora está limpo e pronto para novos cadastros reais.'
+      });
+      await checkStatus();
+      if (onDataSynced) {
+        setTimeout(() => {
+          onDataSynced();
+        }, 1200);
+      }
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        text: 'Erro ao zerar dados: ' + err.message
+      });
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -317,36 +348,15 @@ const DatabaseStatusModal = ({ isOpen, onClose, onDataSynced }) => {
           </div>
         )}
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '12px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
           <button
-            onClick={checkStatus}
-            disabled={status.loading}
+            onClick={handleResetAll}
+            disabled={resetting || syncing}
             style={{
-              background: 'rgba(255,255,255,0.08)',
-              color: 'white',
-              border: 'none',
+              background: 'rgba(239, 68, 68, 0.15)',
+              color: '#f87171',
+              border: '1px solid rgba(239, 68, 68, 0.3)',
               padding: '10px 18px',
-              borderRadius: '8px',
-              cursor: 'pointer',
-              fontWeight: 500,
-              fontSize: '0.85rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}
-          >
-            <RefreshCw size={15} />
-            Atualizar Status
-          </button>
-
-          <button
-            onClick={handleSyncData}
-            disabled={syncing}
-            style={{
-              background: '#22c55e',
-              color: 'white',
-              border: 'none',
-              padding: '10px 20px',
               borderRadius: '8px',
               cursor: 'pointer',
               fontWeight: 600,
@@ -356,9 +366,53 @@ const DatabaseStatusModal = ({ isOpen, onClose, onDataSynced }) => {
               gap: '8px'
             }}
           >
-            <RefreshCw size={15} />
-            {syncing ? 'Sincronizando...' : 'Sincronizar Sócios e Faturas'}
+            <Trash2 size={15} />
+            {resetting ? 'Limpando Tudo...' : '🗑️ Zerar Tudo e Começar do Zero'}
           </button>
+
+          <div style={{ display: 'flex', gap: '12px' }}>
+            <button
+              onClick={checkStatus}
+              disabled={status.loading || resetting}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                color: 'white',
+                border: 'none',
+                padding: '10px 18px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontWeight: 500,
+                fontSize: '0.85rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}
+            >
+              <RefreshCw size={15} />
+              Atualizar Status
+            </button>
+
+            <button
+              onClick={handleSyncData}
+              disabled={syncing || resetting}
+              style={{
+                background: '#22c55e',
+                color: 'white',
+                border: 'none',
+                padding: '10px 20px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: '0.85rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}
+            >
+              <RefreshCw size={15} />
+              {syncing ? 'Sincronizando...' : 'Sincronizar Sócios e Faturas'}
+            </button>
+          </div>
         </div>
       </div>
     </div>
