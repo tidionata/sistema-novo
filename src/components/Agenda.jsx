@@ -27,7 +27,7 @@ const formatDateBR = (dataStr) => {
 };
 
 const Agenda = () => {
-  const [consultas, setConsultas] = useState(CONSULTAS_MOCK);
+  const [consultas, setConsultas] = useState([]);
   const [pesquisa, setPesquisa] = useState('');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [consultaEmEdicao, setConsultaEmEdicao] = useState(null);

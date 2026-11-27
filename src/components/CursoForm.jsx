@@ -24,10 +24,11 @@ const CursoForm = ({ onClose, onSave, initialData = null }) => {
       categoria,
       professor,
       horario: `${dias} - ${horaInicio} às ${horaFim}`,
-      inscritos: initialData?.inscritos || 0,
+      inscritos: Array.isArray(initialData?.turmas) ? initialData.turmas.length : (Number(initialData?.inscritos) || 0),
       vagas: parseInt(vagas) || 30,
       status,
-      cor: corSelecionada
+      cor: corSelecionada,
+      turmas: Array.isArray(initialData?.turmas) ? initialData.turmas : []
     };
 
     onSave(cursoSalvo);

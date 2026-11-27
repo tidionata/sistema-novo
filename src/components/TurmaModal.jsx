@@ -1,41 +1,32 @@
 import React, { useState, useEffect } from 'react';
 import { X, Search, User, Trash2, Plus, Check, CheckCircle, AlertCircle } from 'lucide-react';
-import { sociosService, cursosService } from '../lib/supabase';
-import initialSocios from '../socios.json';
+import { sociosService, cursosService, getLocalSocios } from '../lib/supabase';
 
 const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
-  const [sociosList, setSociosList] = useState(initialSocios);
+  const [sociosList, setSociosList] = useState(() => getLocalSocios());
   const [pesquisa, setPesquisa] = useState('');
   const [isMatriculando, setIsMatriculando] = useState(false);
   const [pesquisaSocio, setPesquisaSocio] = useState('');
   const [mensagemSucesso, setMensagemSucesso] = useState('');
 
-  // Inicializa a lista de alunos com turmas já salvas ou mock inicial
+  // Inicializa a lista de alunos com turmas já salvas do curso
   const [alunos, setAlunos] = useState(() => {
-    if (Array.isArray(curso.turmas) && curso.turmas.length > 0) {
-      return curso.turmas;
-    }
-    return [];
+    return Array.isArray(curso?.turmas) ? curso.turmas : [];
   });
 
+  // Mantém os alunos sincronizados caso o objeto curso mude externamente
+  useEffect(() => {
+    setAlunos(Array.isArray(curso?.turmas) ? curso.turmas : []);
+  }, [curso?.id, curso?.turmas]);
+
+  // Carrega apenas a lista de sócios disponíveis para o formulário de matrícula
   useEffect(() => {
     sociosService.getAll().then(data => {
-      if (data && data.length > 0) {
+      if (Array.isArray(data)) {
         setSociosList(data);
-        // Se ainda não tinha alunos cadastrados no curso, inicializa com sócios existentes
-        if ((!curso.turmas || curso.turmas.length === 0) && alunos.length === 0) {
-          const inicial = data.slice(0, curso.inscritos || 5).map(s => ({
-            id: s['Código'] || s.id,
-            nome: s.nNome || s.nome,
-            cpf: s.CPF || s.cpf || '',
-            matricula: `2026${String(s['Código'] || s.id || 1).padStart(4, '0')}`,
-            dataMatricula: '15/07/2026'
-          }));
-          setAlunos(inicial);
-        }
       }
     });
-  }, [curso]);
+  }, []);
 
   // Alunos filtrados na tabela
   const alunosFiltrados = alunos.filter(a => 
@@ -44,9 +35,9 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
   );
 
   // Sócios disponíveis para matrícula (que ainda não estão na turma)
-  const idsJaMatriculados = new Set(alunos.map(a => Number(a.id)));
+  const idsJaMatriculados = new Set(alunos.map(a => String(a.id)));
   const sociosDisponiveis = sociosList.filter(s => {
-    const idSocio = Number(s['Código'] || s.id);
+    const idSocio = String(s['Código'] || s.id);
     if (idsJaMatriculados.has(idSocio)) return false;
     const nome = (s.nNome || s.nome || '').toLowerCase();
     const cpf = (s.CPF || s.cpf || '').toLowerCase();
@@ -54,7 +45,8 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
     return nome.includes(termo) || cpf.includes(termo);
   });
 
-  const vagasLivres = Math.max(0, (curso.vagas || 30) - alunos.length);
+  const vagasTotais = Number(curso.vagas) || 30;
+  const vagasLivres = Math.max(0, vagasTotais - alunos.length);
 
   // Efetivar matrícula de um sócio
   const handleEfetivarMatricula = async (socio) => {
@@ -63,11 +55,12 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
       return;
     }
 
+    const codigoSocio = socio['Código'] || socio.id;
     const novoAluno = {
-      id: socio['Código'] || socio.id || Date.now(),
+      id: codigoSocio || Date.now(),
       nome: socio.nNome || socio.nome,
       cpf: socio.CPF || socio.cpf || '',
-      matricula: `2026${String(socio['Código'] || socio.id || Math.floor(Math.random() * 9000 + 1000)).padStart(4, '0')}`,
+      matricula: `2026${String(codigoSocio || Math.floor(Math.random() * 9000 + 1000)).padStart(4, '0')}`,
       dataMatricula: new Date().toLocaleDateString('pt-BR')
     };
 
@@ -80,8 +73,8 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
       turmas: novosAlunos
     };
 
-    await cursosService.save(cursoAtualizado);
-    if (onUpdateCurso) onUpdateCurso(cursoAtualizado);
+    const salvo = await cursosService.save(cursoAtualizado);
+    if (onUpdateCurso) onUpdateCurso(salvo || cursoAtualizado);
 
     setMensagemSucesso(`Aluno(a) ${novoAluno.nome} matriculado(a) com sucesso!`);
     setTimeout(() => setMensagemSucesso(''), 3500);
@@ -90,12 +83,12 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
 
   // Remover aluno da turma
   const handleRemoverAluno = async (alunoId) => {
-    const aluno = alunos.find(a => a.id === alunoId);
+    const aluno = alunos.find(a => String(a.id) === String(alunoId));
     if (!window.confirm(`Deseja realmente remover o aluno(a) ${aluno?.nome || ''} desta turma?`)) {
       return;
     }
 
-    const novosAlunos = alunos.filter(a => a.id !== alunoId);
+    const novosAlunos = alunos.filter(a => String(a.id) !== String(alunoId));
     setAlunos(novosAlunos);
 
     const cursoAtualizado = {
@@ -104,8 +97,8 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
       turmas: novosAlunos
     };
 
-    await cursosService.save(cursoAtualizado);
-    if (onUpdateCurso) onUpdateCurso(cursoAtualizado);
+    const salvo = await cursosService.save(cursoAtualizado);
+    if (onUpdateCurso) onUpdateCurso(salvo || cursoAtualizado);
   };
 
   return (
@@ -348,7 +341,9 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
                 <tr>
                   <td colSpan="4" style={{ padding: '50px 20px', textAlign: 'center', color: 'var(--text-secondary)' }}>
                     <User size={48} style={{ opacity: 0.2, marginBottom: '16px', margin: '0 auto', display: 'block' }} />
-                    <p style={{ margin: '0 0 12px 0' }}>Nenhum aluno encontrado.</p>
+                    <p style={{ margin: '0 0 12px 0' }}>
+                      {pesquisa ? 'Nenhum aluno encontrado com este termo.' : 'Nenhum aluno matriculado nesta turma ainda.'}
+                    </p>
                     <button
                       onClick={() => setIsMatriculando(true)}
                       style={{

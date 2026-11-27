@@ -1,17 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Search, CheckCircle } from 'lucide-react';
 import '../index.css';
-import { sociosService, profissionaisService } from '../lib/supabase';
-import initialSocios from '../socios.json';
-
-const PROFISSIONAIS_DEFAULT = [
-  { id: 1, nome: 'Dr. João Silva', especialidade: 'Clínico Geral' },
-  { id: 2, nome: 'Dra. Maria Souza', especialidade: 'Pediatria' },
-  { id: 3, nome: 'Dra. Ana Clara', especialidade: 'Psicologia' },
-  { id: 4, nome: 'Dr. Roberto Carlos', especialidade: 'Fisioterapia' },
-  { id: 5, nome: 'Dra. Silvia Santos', especialidade: 'Fisioterapia' },
-  { id: 6, nome: 'Dr. Carlos Almeida', especialidade: 'Ortopedia' },
-];
+import { sociosService, profissionaisService, getLocalSocios, getLocalProfissionais } from '../lib/supabase';
 
 const MODALIDADES_DEFAULT = [
   'Clínico Geral', 'Pediatria', 'Psicologia', 'Fisioterapia', 'Ortopedia', 'Cardiologia', 'Dermatologia', 'Natação', 'Hidroginástica'
@@ -24,12 +14,12 @@ const ConsultaForm = ({ initialData = null, consulta = null, onClose, onCancel, 
     else if (onCancel) onCancel();
   };
 
-  const [sociosList, setSociosList] = useState(initialSocios);
-  const [profissionaisList, setProfissionaisList] = useState(PROFISSIONAIS_DEFAULT);
+  const [sociosList, setSociosList] = useState(() => getLocalSocios());
+  const [profissionaisList, setProfissionaisList] = useState(() => getLocalProfissionais());
   
   const [pacientePesquisa, setPacientePesquisa] = useState('');
   const [pacienteSelecionado, setPacienteSelecionado] = useState(init.paciente || null);
-  const [profissional, setProfissional] = useState(init.profissional || 'Dr. João Silva');
+  const [profissional, setProfissional] = useState(init.profissional || '');
   const [modalidade, setModalidade] = useState(init.modalidade || 'Clínico Geral');
   const [convenio, setConvenio] = useState(init.convenio || 'Particular');
   const [carteirinha, setCarteirinha] = useState(init.carteirinha || '');
@@ -41,10 +31,15 @@ const ConsultaForm = ({ initialData = null, consulta = null, onClose, onCancel, 
 
   useEffect(() => {
     sociosService.getAll().then(data => {
-      if (data && data.length > 0) setSociosList(data);
+      if (Array.isArray(data)) setSociosList(data);
     });
     profissionaisService.getAll().then(data => {
-      if (data && data.length > 0) setProfissionaisList(data);
+      if (Array.isArray(data)) {
+        setProfissionaisList(data);
+        if (!init.profissional && data.length > 0) {
+          setProfissional(data[0].nome);
+        }
+      }
     });
   }, []);
 
@@ -213,11 +208,17 @@ const ConsultaForm = ({ initialData = null, consulta = null, onClose, onCancel, 
                   outline: 'none', fontSize: '0.9rem', width: '100%', boxSizing: 'border-box'
                 }} 
               >
-                {profissionaisList.map(m => (
-                  <option key={m.id || m.nome} value={m.nome} style={{ background: '#1a1d24' }}>
-                    {m.nome} ({m.especialidade || 'Médico'})
+                {profissionaisList.length === 0 ? (
+                  <option value="" style={{ background: '#1a1d24' }}>
+                    Nenhum profissional cadastrado
                   </option>
-                ))}
+                ) : (
+                  profissionaisList.map(m => (
+                    <option key={m.id || m.nome} value={m.nome} style={{ background: '#1a1d24' }}>
+                      {m.nome} ({m.especialidade || 'Médico'})
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

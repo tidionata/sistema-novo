@@ -2,73 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Search, Plus, BookOpen, Users, Clock, Calendar, MoreVertical, Edit2, Trash2 } from 'lucide-react';
 import TurmaModal from './TurmaModal';
 import CursoForm from './CursoForm';
-import { cursosService } from '../lib/supabase';
-
-// Dados fictícios de cursos
-const CURSOS_MOCK = [
-  { 
-    id: 1, 
-    nome: 'Corte e Costura', 
-    categoria: 'Artesanato e Ofícios',
-    professor: 'Maria Joaquina', 
-    horario: 'Seg/Qua - 14:00 às 16:00',
-    inscritos: 24,
-    vagas: 30,
-    status: 'Ativo',
-    cor: '#ec4899' // Rosa
-  },
-  { 
-    id: 2, 
-    nome: 'Informática Básica', 
-    categoria: 'Educação e Tecnologia',
-    professor: 'Carlos Eduardo', 
-    horario: 'Ter/Qui - 09:00 às 11:00',
-    inscritos: 15,
-    vagas: 20,
-    status: 'Ativo',
-    cor: '#3b82f6' // Azul
-  },
-  { 
-    id: 3, 
-    nome: 'Natação', 
-    categoria: 'Esporte',
-    professor: 'Ana Clara', 
-    horario: 'Sexta - 14:00 às 17:00',
-    inscritos: 30,
-    vagas: 30,
-    status: 'Lotado',
-    cor: '#eab308' // Amarelo
-  },
-  { 
-    id: 4, 
-    nome: 'Inglês Instrumental', 
-    categoria: 'Educação e Tecnologia',
-    professor: 'Roberto Carlos', 
-    horario: 'Seg/Qua - 19:00 às 20:30',
-    inscritos: 12,
-    vagas: 25,
-    status: 'Ativo',
-    cor: '#10b981' // Verde
-  },
-  { 
-    id: 5, 
-    nome: 'Hidroginástica', 
-    categoria: 'Esporte',
-    professor: 'Dona Benta', 
-    horario: 'Sábado - 09:00 às 12:00',
-    inscritos: 8,
-    vagas: 15,
-    status: 'Pausado',
-    cor: '#f97316' // Laranja
-  },
-  { id: 6, nome: 'Psicologia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4' },
-  { id: 7, nome: 'Psicopedagogia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4' },
-  { id: 8, nome: 'Neuropsicologia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4' },
-  { id: 9, nome: 'Fisioterapia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4' },
-  { id: 10, nome: 'Clínico Geral', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4' },
-  { id: 11, nome: 'Ortopedia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4' },
-  { id: 12, nome: 'Pediatria', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4' }
-];
+import { cursosService, getLocalCursos } from '../lib/supabase';
 
 const getStatusColor = (status) => {
   switch(status) {
@@ -84,12 +18,12 @@ const Cursos = () => {
   const [cursoSelecionado, setCursoSelecionado] = useState(null);
   const [cursoEmEdicao, setCursoEmEdicao] = useState(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
-  const [cursos, setCursos] = useState(CURSOS_MOCK);
+  const [cursos, setCursos] = useState(() => getLocalCursos());
   const [menuAbertoId, setMenuAbertoId] = useState(null);
 
   useEffect(() => {
     cursosService.getAll().then(data => {
-      if (data && data.length > 0) {
+      if (Array.isArray(data)) {
         setCursos(data);
       }
     });
@@ -105,7 +39,7 @@ const Cursos = () => {
   };
 
   const handleDuplicar = async (curso) => {
-    const novoCurso = { ...curso, id: undefined, nome: `${curso.nome} (Cópia)`, inscritos: 0 };
+    const novoCurso = { ...curso, id: undefined, nome: `${curso.nome} (Cópia)`, inscritos: 0, turmas: [] };
     const salvo = await cursosService.save(novoCurso);
     setCursos([salvo, ...cursos]);
     setMenuAbertoId(null);
@@ -114,17 +48,17 @@ const Cursos = () => {
   const handleExcluir = async (id) => {
     if(window.confirm('Tem certeza que deseja excluir este curso?')) {
       await cursosService.delete(id);
-      setCursos(cursos.filter(c => c.id !== id));
+      setCursos(cursos.filter(c => String(c.id) !== String(id)));
     }
     setMenuAbertoId(null);
   };
 
   const handleAlterarStatus = async (id, novoStatus) => {
-    const alvo = cursos.find(c => c.id === id);
+    const alvo = cursos.find(c => String(c.id) === String(id));
     if (alvo) {
       await cursosService.save({ ...alvo, status: novoStatus });
     }
-    setCursos(cursos.map(c => c.id === id ? { ...c, status: novoStatus } : c));
+    setCursos(cursos.map(c => String(c.id) === String(id) ? { ...c, status: novoStatus } : c));
     setMenuAbertoId(null);
   };
 
@@ -199,8 +133,11 @@ const Cursos = () => {
             </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '24px' }}>
               {cursosFiltrados.filter(c => (c.categoria || 'Outros') === categoria).map(curso => {
-                const statusStyle = getStatusColor(curso.status);
-                const percentualVagas = Math.round((curso.inscritos / curso.vagas) * 100);
+                const totalInscritos = Array.isArray(curso.turmas) ? curso.turmas.length : (Number(curso.inscritos) || 0);
+                const vagasTotais = Number(curso.vagas) || 30;
+                const statusCalculado = curso.status === 'Pausado' ? 'Pausado' : (totalInscritos >= vagasTotais ? 'Lotado' : (curso.status || 'Ativo'));
+                const statusStyle = getStatusColor(statusCalculado);
+                const percentualVagas = Math.min(100, Math.round((totalInscritos / vagasTotais) * 100));
           
           return (
             <div key={curso.id} className="glass-card" style={{ padding: '0', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -225,8 +162,8 @@ const Cursos = () => {
                       borderRadius: '8px', padding: '8px', minWidth: '200px', 
                       boxShadow: '0 10px 25px rgba(0,0,0,0.5)', zIndex: 10 
                     }}>
-                      <button onClick={() => handleAlterarStatus(curso.id, curso.status === 'Ativo' ? 'Pausado' : 'Ativo')} style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', color: 'white', padding: '10px 12px', borderRadius: '4px', cursor: 'pointer' }} onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
-                        {curso.status === 'Ativo' ? 'Pausar Curso' : 'Ativar Curso'}
+                      <button onClick={() => handleAlterarStatus(curso.id, statusCalculado === 'Ativo' ? 'Pausado' : 'Ativo')} style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', color: 'white', padding: '10px 12px', borderRadius: '4px', cursor: 'pointer' }} onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
+                        {statusCalculado === 'Ativo' ? 'Pausar Curso' : 'Ativar Curso'}
                       </button>
                       <button onClick={() => handleImprimirLista(curso)} style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', color: 'white', padding: '10px 12px', borderRadius: '4px', cursor: 'pointer' }} onMouseEnter={e => e.currentTarget.style.background = 'rgba(255,255,255,0.05)'} onMouseLeave={e => e.currentTarget.style.background = 'transparent'}>
                         Imprimir Lista
@@ -255,7 +192,7 @@ const Cursos = () => {
                     fontSize: '0.75rem',
                     fontWeight: 600
                   }}>
-                    {curso.status}
+                    {statusCalculado}
                   </span>
                 </div>
                 
@@ -277,7 +214,7 @@ const Cursos = () => {
                 <div style={{ marginTop: 'auto' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', marginBottom: '8px' }}>
                     <span style={{ color: 'var(--text-secondary)' }}>Vagas ocupadas</span>
-                    <span style={{ fontWeight: 600 }}>{curso.inscritos} / {curso.vagas}</span>
+                    <span style={{ fontWeight: 600 }}>{totalInscritos} / {vagasTotais}</span>
                   </div>
                   
                   {/* Barra de Progresso */}
@@ -285,7 +222,7 @@ const Cursos = () => {
                     <div style={{ 
                       height: '100%', 
                       width: `${percentualVagas}%`, 
-                      background: curso.status === 'Lotado' ? '#f87171' : 'var(--accent-primary)',
+                      background: statusCalculado === 'Lotado' ? '#f87171' : 'var(--accent-primary)',
                       borderRadius: '3px'
                     }}></div>
                   </div>
@@ -332,7 +269,7 @@ const Cursos = () => {
           curso={cursoSelecionado} 
           onClose={() => setCursoSelecionado(null)} 
           onUpdateCurso={(cursoAtualizado) => {
-            setCursos(cursos.map(c => c.id === cursoAtualizado.id ? cursoAtualizado : c));
+            setCursos(cursos.map(c => String(c.id) === String(cursoAtualizado.id) ? cursoAtualizado : c));
             setCursoSelecionado(cursoAtualizado);
           }}
         />
@@ -345,7 +282,7 @@ const Cursos = () => {
           onSave={async (cursoSalvo) => {
             const salvo = await cursosService.save(cursoSalvo);
             if (cursoEmEdicao) {
-              setCursos(cursos.map(c => c.id === cursoSalvo.id ? salvo : c));
+              setCursos(cursos.map(c => String(c.id) === String(cursoSalvo.id) ? salvo : c));
             } else {
               setCursos([salvo, ...cursos]);
             }

@@ -17,19 +17,29 @@ import PainelFinanceiro from './components/PainelFinanceiro';
 import UsuariosModal from './components/UsuariosModal';
 import LoginScreen from './components/LoginScreen';
 
-import { sociosService, checkDatabaseStatus, systemService } from './lib/supabase';
-import initialSocios from './socios.json';
+import { sociosService, financeiroService, checkDatabaseStatus, systemService, getLocalSocios } from './lib/supabase';
 import './index.css';
 
 // ==========================================
 // PÁGINA: DASHBOARD (ADMINISTRADOR)
 // ==========================================
 const Dashboard = () => {
-  const [totalSocios, setTotalSocios] = useState(initialSocios.length);
+  const [totalSocios, setTotalSocios] = useState(() => getLocalSocios().length);
+  const [arrecadacaoMensal, setArrecadacaoMensal] = useState(0);
 
   useEffect(() => {
     sociosService.getAll().then(data => {
-      if (data && data.length > 0) setTotalSocios(data.length);
+      if (Array.isArray(data)) setTotalSocios(data.length);
+    });
+
+    financeiroService.getAll().then(fats => {
+      if (Array.isArray(fats)) {
+        // Soma os pagamentos do mês atual (ou faturas pagas)
+        const total = fats
+          .filter(f => f.status === 'Pago' || !!f.dtPago)
+          .reduce((acc, curr) => acc + (Number(curr.ValorDuplicata) || 0), 0);
+        setArrecadacaoMensal(total);
+      }
     });
   }, []);
 
@@ -54,7 +64,7 @@ const Dashboard = () => {
           </div>
           <div className="stat-info">
             <h3>Arrecadação Mensal</h3>
-            <p>R$ 15.430,00</p>
+            <p>R$ {arrecadacaoMensal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
           </div>
         </div>
         <div className="glass-card stat-card">
@@ -75,7 +85,7 @@ const Dashboard = () => {
 // PÁGINA: CADASTROS DE SÓCIOS
 // ==========================================
 const Cadastros = () => {
-  const [socios, setSocios] = useState(initialSocios);
+  const [socios, setSocios] = useState(() => getLocalSocios());
   const [pesquisa, setPesquisa] = useState('');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [socioEmEdicao, setSocioEmEdicao] = useState(null);
@@ -84,7 +94,7 @@ const Cadastros = () => {
   useEffect(() => {
     setLoading(true);
     sociosService.getAll().then(data => {
-      if (data && data.length > 0) setSocios(data);
+      if (Array.isArray(data)) setSocios(data);
       setLoading(false);
     });
   }, []);
@@ -98,7 +108,7 @@ const Cadastros = () => {
   const handleSaveSocio = async (socioSalvo) => {
     const salvo = await sociosService.save(socioSalvo);
     if (socioEmEdicao) {
-      setSocios(socios.map(s => s['Código'] === salvo['Código'] ? salvo : s));
+      setSocios(socios.map(s => String(s['Código'] || s.codigo || s.id) === String(salvo['Código'] || salvo.codigo || salvo.id) ? salvo : s));
     } else {
       setSocios([salvo, ...socios]);
     }
@@ -110,8 +120,22 @@ const Cadastros = () => {
     e.stopPropagation();
     if (window.confirm('Tem certeza que deseja excluir este sócio?')) {
       await sociosService.delete(codigo);
-      setSocios(socios.filter(s => s['Código'] !== codigo));
+      setSocios(prev => prev.filter(s => String(s['Código']) !== String(codigo) && String(s.id) !== String(codigo)));
     }
+  };
+
+  const handleDeleteAllSocios = async () => {
+    if (socios.length === 0) return;
+    const confirmou = window.confirm(
+      `⚠️ ATENÇÃO: Deseja realmente excluir TODOS os ${socios.length} sócios cadastrados?\n\nEsta ação apagará todos eles definitivamente do banco de dados e do sistema!`
+    );
+    if (!confirmou) return;
+
+    setLoading(true);
+    await sociosService.deleteAll();
+    setSocios([]);
+    setLoading(false);
+    alert('✅ Todos os sócios foram excluídos com sucesso!');
   };
 
   return (
@@ -141,6 +165,28 @@ const Cadastros = () => {
               }} 
             />
           </div>
+          {socios.length > 0 && (
+            <button 
+              onClick={handleDeleteAllSocios}
+              style={{
+                background: 'rgba(239, 68, 68, 0.1)',
+                color: '#f87171',
+                border: '1px solid rgba(239, 68, 68, 0.3)',
+                padding: '0 16px',
+                borderRadius: '8px',
+                cursor: 'pointer',
+                fontWeight: 600,
+                fontSize: '0.85rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}
+              title="Excluir todos os sócios da lista"
+            >
+              <Trash2 size={16} />
+              Apagar Todos
+            </button>
+          )}
           <button 
             onClick={() => { setSocioEmEdicao(null); setIsFormOpen(true); }}
             style={{
@@ -597,6 +643,25 @@ const App = () => {
     try {
       localStorage.setItem('abn_current_user', JSON.stringify(user));
     } catch {}
+
+    // Se o usuário que logou for médico, garante que esteja na lista de profissionais
+    if (user && user.cargo === 'medico' && user.nome) {
+      try {
+        const rawProf = localStorage.getItem('abn_profissionais');
+        let list = rawProf ? JSON.parse(rawProf) : [];
+        if (!Array.isArray(list)) list = [];
+        if (!list.some(p => p.nome.trim().toLowerCase() === user.nome.trim().toLowerCase())) {
+          list.push({
+            id: user.id || Date.now(),
+            nome: user.nome,
+            especialidade: user.especialidade || 'Clínico Geral',
+            telefone: user.telefone || '',
+            status: 'Ativo'
+          });
+          localStorage.setItem('abn_profissionais', JSON.stringify(list));
+        }
+      } catch {}
+    }
   };
 
   const handleLogout = () => {

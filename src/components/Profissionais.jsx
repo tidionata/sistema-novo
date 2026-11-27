@@ -1,26 +1,25 @@
 import React, { useState, useEffect } from 'react';
-import { Search, Plus, UserCircle, Edit2, Trash2 } from 'lucide-react';
-import { profissionaisService } from '../lib/supabase';
-
-const PROFISSIONAIS_MOCK = [
-  { id: 1, nome: 'Dr. João Silva', especialidade: 'Clínico Geral', telefone: '(11) 99999-1111', status: 'Ativo' },
-  { id: 2, nome: 'Dra. Maria Souza', especialidade: 'Pediatria', telefone: '(11) 98888-2222', status: 'Ativo' },
-  { id: 3, nome: 'Dra. Ana Clara', especialidade: 'Psicologia', telefone: '(11) 97777-3333', status: 'Ativo' },
-  { id: 4, nome: 'Dr. Roberto Carlos', especialidade: 'Fisioterapia', telefone: '(11) 96666-4444', status: 'Ativo' },
-  { id: 5, nome: 'Dra. Silvia Santos', especialidade: 'Fisioterapia', telefone: '(11) 95555-5555', status: 'Ativo' },
-];
+import { Search, Plus, UserCircle, Edit2, Trash2, KeyRound, Mail, Lock } from 'lucide-react';
+import { profissionaisService, getLocalProfissionais } from '../lib/supabase';
 
 const Profissionais = () => {
-  const [profissionais, setProfissionais] = useState(PROFISSIONAIS_MOCK);
+  const [profissionais, setProfissionais] = useState(() => getLocalProfissionais());
   const [pesquisa, setPesquisa] = useState('');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [profissionalEmEdicao, setProfissionalEmEdicao] = useState(null);
 
-  const [form, setForm] = useState({ nome: '', especialidade: '', telefone: '', status: 'Ativo' });
+  const [form, setForm] = useState({ 
+    nome: '', 
+    especialidade: '', 
+    telefone: '', 
+    status: 'Ativo',
+    email: '',
+    senha: ''
+  });
 
   useEffect(() => {
     profissionaisService.getAll().then(data => {
-      if (data && data.length > 0) {
+      if (data && Array.isArray(data)) {
         setProfissionais(data);
       }
     });
@@ -29,10 +28,21 @@ const Profissionais = () => {
   const handleOpenForm = (profissional = null) => {
     if (profissional) {
       setProfissionalEmEdicao(profissional);
-      setForm({ ...profissional });
+      setForm({ 
+        ...profissional,
+        email: profissional.email || '',
+        senha: ''
+      });
     } else {
       setProfissionalEmEdicao(null);
-      setForm({ nome: '', especialidade: '', telefone: '', status: 'Ativo' });
+      setForm({ 
+        nome: '', 
+        especialidade: '', 
+        telefone: '', 
+        status: 'Ativo',
+        email: '',
+        senha: ''
+      });
     }
     setIsFormOpen(true);
   };
@@ -55,8 +65,9 @@ const Profissionais = () => {
 
   const handleExcluir = async (id) => {
     if (window.confirm("Deseja realmente excluir este profissional?")) {
+      // Atualiza o estado da tela imediatamente
+      setProfissionais(prev => prev.filter(p => String(p.id) !== String(id)));
       await profissionaisService.delete(id);
-      setProfissionais(profissionais.filter(p => p.id !== id));
     }
   };
 
@@ -181,35 +192,91 @@ const Profissionais = () => {
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
               <div>
-                <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Nome Completo</label>
+                <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Nome Completo *</label>
                 <input 
-                  type="text" value={form.nome} onChange={e => setForm({...form, nome: e.target.value})}
+                  type="text" 
+                  placeholder="Ex: Dr. Carlos Ferreira"
+                  value={form.nome} 
+                  onChange={e => setForm({...form, nome: e.target.value})}
                   style={{ width: '100%', padding: '10px', borderRadius: '6px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box' }}
                 />
               </div>
               <div>
-                <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Especialidade / Modalidade</label>
+                <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Especialidade / Modalidade *</label>
                 <input 
-                  type="text" placeholder="Ex: Fisioterapia" value={form.especialidade} onChange={e => setForm({...form, especialidade: e.target.value})}
+                  type="text" 
+                  placeholder="Ex: Clínico Geral, Fisioterapia, etc." 
+                  value={form.especialidade} 
+                  onChange={e => setForm({...form, especialidade: e.target.value})}
                   style={{ width: '100%', padding: '10px', borderRadius: '6px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box' }}
                 />
               </div>
-              <div>
-                <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Telefone</label>
-                <input 
-                  type="text" value={form.telefone} onChange={e => setForm({...form, telefone: e.target.value})}
-                  style={{ width: '100%', padding: '10px', borderRadius: '6px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box' }}
-                />
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                <div>
+                  <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Telefone</label>
+                  <input 
+                    type="text" 
+                    placeholder="(11) 99999-9999"
+                    value={form.telefone} 
+                    onChange={e => setForm({...form, telefone: e.target.value})}
+                    style={{ width: '100%', padding: '10px', borderRadius: '6px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Status</label>
+                  <select 
+                    value={form.status} onChange={e => setForm({...form, status: e.target.value})}
+                    style={{ width: '100%', padding: '10px', borderRadius: '6px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box' }}
+                  >
+                    <option value="Ativo" style={{background: 'var(--bg-secondary)'}}>Ativo</option>
+                    <option value="Inativo" style={{background: 'var(--bg-secondary)'}}>Inativo</option>
+                  </select>
+                </div>
               </div>
-              <div>
-                <label style={{ display: 'block', marginBottom: '6px', color: 'var(--text-secondary)', fontSize: '0.9rem' }}>Status</label>
-                <select 
-                  value={form.status} onChange={e => setForm({...form, status: e.target.value})}
-                  style={{ width: '100%', padding: '10px', borderRadius: '6px', background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box' }}
-                >
-                  <option value="Ativo" style={{background: 'var(--bg-secondary)'}}>Ativo</option>
-                  <option value="Inativo" style={{background: 'var(--bg-secondary)'}}>Inativo</option>
-                </select>
+
+              {/* DADOS DE ENTRADA / LOGIN DO MÉDICO */}
+              <div style={{ 
+                background: 'rgba(99, 102, 241, 0.08)', 
+                border: '1px solid rgba(99, 102, 241, 0.25)', 
+                borderRadius: '8px', 
+                padding: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '12px'
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <KeyRound size={16} color="#818cf8" />
+                  <span style={{ fontSize: '0.9rem', fontWeight: 600, color: '#818cf8' }}>
+                    Dados de Acesso (Login no Portal do Médico)
+                  </span>
+                </div>
+                <p style={{ margin: 0, fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                  Defina o e-mail e a senha para o médico acessar diretamente o prontuário e seus atendimentos.
+                </p>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '4px', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>E-mail de Login</label>
+                    <input 
+                      type="email" 
+                      placeholder="medico@boasnovas.com" 
+                      value={form.email} 
+                      onChange={e => setForm({...form, email: e.target.value})}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box', fontSize: '0.85rem' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', marginBottom: '4px', color: 'var(--text-secondary)', fontSize: '0.8rem' }}>Senha de Entrada</label>
+                    <input 
+                      type="password" 
+                      placeholder="Senha do médico" 
+                      value={form.senha} 
+                      onChange={e => setForm({...form, senha: e.target.value})}
+                      style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', background: 'rgba(0,0,0,0.3)', border: '1px solid var(--border-color)', color: 'white', boxSizing: 'border-box', fontSize: '0.85rem' }}
+                    />
+                  </div>
+                </div>
               </div>
             </div>
 

@@ -4,7 +4,6 @@ import {
   Printer, Copy, RefreshCw, DollarSign, ArrowUpRight, TrendingUp, Calendar, Check 
 } from 'lucide-react';
 import { financeiroService, sociosService, consultasService } from '../lib/supabase';
-import initialSocios from '../socios.json';
 
 const parseFaturaDate = (dtValue) => {
   if (!dtValue) return null;
@@ -52,8 +51,6 @@ const getDefaultNovoVencimento = () => {
   d.setDate(d.getDate() + 7);
   return d.toISOString().split('T')[0];
 };
-
-const SOCIOS_COM_NOME = initialSocios.filter(s => s.nNome && s.nNome.trim().length > 2);
 
 const PainelFinanceiro = () => {
   const [faturas, setFaturas] = useState([]);
@@ -131,15 +128,6 @@ const PainelFinanceiro = () => {
     const socioDb = sociosList.find(s => Number(s['Código'] || s.codigo) === Number(fatura.NumFatura));
     if (socioDb && socioDb.nNome && socioDb.nNome.trim().length > 2) {
       return socioDb;
-    }
-
-    if (localStorage.getItem('abn_sistema_limpo') !== 'true') {
-      const exato = initialSocios.find(s => s['Código'] === fatura.NumFatura && s.nNome && s.nNome.trim().length > 2);
-      if (exato) return exato;
-      if (SOCIOS_COM_NOME.length > 0) {
-        const idx = Math.abs(Number(fatura.NumFatura) || 0) % SOCIOS_COM_NOME.length;
-        return SOCIOS_COM_NOME[idx];
-      }
     }
 
     return {

@@ -298,18 +298,9 @@ const PainelMedico = ({ currentUser, isAdminView = false }) => {
               }}
             >
               <option value="Todos">👨‍⚕️ Todos os Médicos (Visão Geral)</option>
-              {listaMedicos.length > 0 ? (
-                listaMedicos.map(m => (
-                  <option key={m.id} value={m.nome}>{m.nome} ({m.especialidade})</option>
-                ))
-              ) : (
-                <>
-                  <option value="Dr. João Silva">Dr. João Silva (Clínico Geral)</option>
-                  <option value="Dra. Maria Souza">Dra. Maria Souza (Pediatria)</option>
-                  <option value="Dra. Ana Clara">Dra. Ana Clara (Psicologia)</option>
-                  <option value="Dr. Roberto Carlos">Dr. Roberto Carlos (Fisioterapia)</option>
-                </>
-              )}
+              {listaMedicos.map(m => (
+                <option key={m.id} value={m.nome}>{m.nome} ({m.especialidade})</option>
+              ))}
             </select>
           </div>
         )}
@@ -1134,7 +1125,7 @@ const PainelMedico = ({ currentUser, isAdminView = false }) => {
           initialData={{
             data: dataSelecionada,
             hora: '14:00',
-            profissional: (medicoAtivo && medicoAtivo !== 'Todos') ? medicoAtivo : (listaMedicos[0]?.nome || 'Dr. João Silva'),
+            profissional: (medicoAtivo && medicoAtivo !== 'Todos') ? medicoAtivo : (listaMedicos[0]?.nome || ''),
             modalidade: 'Clínico Geral',
             convenio: 'Particular',
             valor: 150

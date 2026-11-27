@@ -1,6 +1,4 @@
 import { createClient } from '@supabase/supabase-js';
-import initialSocios from '../socios.json';
-import initialFaturas from '../financeiro.json';
 
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL || 'https://mfxhblwklziyccvcqelq.supabase.co';
 const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_KSQGSfvs5ywJ4hyl4255vA_kvpLC_0z';
@@ -120,8 +118,31 @@ export const mapFaturaToDb = (fatura) => {
 // SERVIÇOS DE BANCO DE DADOS
 // ==========================================
 
+export const getLocalSocios = () => {
+  try {
+    const raw = localStorage.getItem('abn_socios');
+    if (raw !== null) {
+      return JSON.parse(raw);
+    }
+  } catch {}
+  return [];
+};
+
+export const setLocalSocios = (socios) => {
+  try {
+    localStorage.setItem('abn_socios', JSON.stringify(socios));
+  } catch {}
+};
+
 export const sociosService = {
   async getAll() {
+    // Se o cache local já foi inicializado (chave existe), usar ele como fonte da verdade
+    // Isso garante que exclusões feitas pelo usuário não sejam desfeitas pelo Supabase
+    const cacheRaw = localStorage.getItem('abn_socios');
+    if (cacheRaw !== null) {
+      try { return JSON.parse(cacheRaw); } catch {}
+    }
+    // Primeira vez (sem cache): busca do Supabase para popular o cache
     try {
       const { data, error } = await supabase
         .from('socios')
@@ -130,23 +151,37 @@ export const sociosService = {
 
       if (error) {
         console.warn('[Supabase] Tabela socios ainda não existe ou sem permissão.', error.message);
-        if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
-        return initialSocios;
+        return [];
       }
-      if (data && data.length > 0) {
-        return data.map(mapSocioFromDb);
+      if (data) {
+        const mapeados = data.map(mapSocioFromDb);
+        setLocalSocios(mapeados);
+        return mapeados;
       }
-      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
-      return initialSocios;
+      return [];
     } catch (err) {
       console.warn('[Supabase] Erro ao buscar socios. Fallback local:', err);
-      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
-      return initialSocios;
+      return [];
     }
   },
 
   async save(socio) {
+    const codigoSocio = Number(socio['Código'] || socio.codigo || Date.now());
     const dbPayload = mapSocioToDb(socio);
+    const socioNormalizado = { ...socio, 'Código': codigoSocio };
+
+    // Atualiza cache local primeiro
+    const local = getLocalSocios();
+    const idx = local.findIndex(s => String(s['Código'] || s.codigo || s.id) === String(codigoSocio));
+    let updatedLocal;
+    if (idx >= 0) {
+      updatedLocal = [...local];
+      updatedLocal[idx] = socioNormalizado;
+    } else {
+      updatedLocal = [socioNormalizado, ...local];
+    }
+    setLocalSocios(updatedLocal);
+
     try {
       const { data, error } = await supabase
         .from('socios')
@@ -154,24 +189,63 @@ export const sociosService = {
         .select();
 
       if (error) throw error;
-      return (data && data[0]) ? mapSocioFromDb(data[0]) : socio;
+      const salvo = (data && data[0]) ? mapSocioFromDb(data[0]) : socioNormalizado;
+      const finalLocal = updatedLocal.map(s => String(s['Código'] || s.codigo || s.id) === String(codigoSocio) ? salvo : s);
+      setLocalSocios(finalLocal);
+      return salvo;
     } catch (err) {
-      console.error('[Supabase] Erro ao salvar socio no banco:', err);
-      return socio;
+      console.error('[Supabase] Erro ao salvar socio no banco (salvo no cache local):', err);
+      return socioNormalizado;
     }
   },
 
   async delete(codigo) {
+    const numCodigo = Number(codigo);
+    // Atualiza cache local imediatamente
+    const local = getLocalSocios();
+    const filtered = local.filter(s => String(s['Código'] || s.codigo || s.id) !== String(codigo));
+    setLocalSocios(filtered);
+
     try {
-      const { error } = await supabase
-        .from('socios')
-        .delete()
-        .eq('codigo', codigo);
-      if (error) throw error;
+      let query = supabase.from('socios').delete();
+      if (!isNaN(numCodigo) && numCodigo > 0) {
+        query = query.or(`codigo.eq.${numCodigo},id.eq.${numCodigo}`);
+      } else {
+        query = query.eq('codigo', codigo);
+      }
+      const { error } = await query;
+      if (error) {
+        console.error('[Supabase] Erro ao excluir socio no banco:', error);
+      }
+      // Também remove faturas associadas se existirem
+      try {
+        if (!isNaN(numCodigo) && numCodigo > 0) {
+          await supabase.from('faturas').delete().or(`socio_codigo.eq.${numCodigo},num_fatura.eq.${numCodigo}`);
+        }
+      } catch {}
       return true;
     } catch (err) {
-      console.error('[Supabase] Erro ao excluir socio no banco:', err);
-      return false;
+      console.error('[Supabase] Erro ao excluir socio:', err);
+      return true;
+    }
+  },
+
+  async deleteAll() {
+    setLocalSocios([]);
+    try {
+      // Deleta todos os sócios do banco Supabase
+      const { error } = await supabase.from('socios').delete().gte('id', 0);
+      if (error) {
+        await supabase.from('socios').delete().neq('codigo', -999999);
+      }
+      // Também limpa faturas de teste
+      try {
+        await supabase.from('faturas').delete().gte('num_ordem', 0);
+      } catch {}
+      return true;
+    } catch (err) {
+      console.error('[Supabase] Erro ao excluir todos os sócios:', err);
+      return true;
     }
   }
 };
@@ -187,17 +261,15 @@ export const financeiroService = {
       if (error) {
         console.warn('[Supabase] Tabela faturas ainda não existe.', error.message);
         if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
-        return initialFaturas;
+        return [];
       }
-      if (data && data.length > 0) {
+      if (data) {
         return data.map(mapFaturaFromDb);
       }
-      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
-      return initialFaturas;
+      return [];
     } catch (err) {
       console.warn('[Supabase] Erro ao buscar faturas:', err);
-      if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
-      return initialFaturas;
+      return [];
     }
   },
 
@@ -234,6 +306,69 @@ export const financeiroService = {
   }
 };
 
+// --- localStorage helpers para profissionais ---
+export const INITIAL_PROFISSIONAIS = [];
+
+export const getLocalProfissionais = () => {
+  let list = [];
+  try {
+    const raw = localStorage.getItem('abn_profissionais');
+    if (raw !== null) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = [...parsed];
+    }
+  } catch {}
+
+  // Sincroniza médicos de abn_usuarios
+  try {
+    const rawUsers = localStorage.getItem('abn_usuarios');
+    if (rawUsers) {
+      const users = JSON.parse(rawUsers);
+      users.filter(u => u.cargo === 'medico' && u.nome).forEach(u => {
+        const jaExiste = list.some(p => p.nome.trim().toLowerCase() === u.nome.trim().toLowerCase());
+        if (!jaExiste) {
+          list.push({
+            id: u.id || Date.now(),
+            nome: u.nome,
+            especialidade: u.especialidade || 'Clínico Geral',
+            telefone: u.telefone || '',
+            status: 'Ativo'
+          });
+        }
+      });
+    }
+  } catch {}
+
+  // Sincroniza médico logado atualmente (abn_current_user)
+  try {
+    const rawCurrent = localStorage.getItem('abn_current_user');
+    if (rawCurrent) {
+      const cur = JSON.parse(rawCurrent);
+      if (cur && cur.cargo === 'medico' && cur.nome) {
+        const jaExiste = list.some(p => p.nome.trim().toLowerCase() === cur.nome.trim().toLowerCase());
+        if (!jaExiste) {
+          list.push({
+            id: cur.id || Date.now(),
+            nome: cur.nome,
+            especialidade: cur.especialidade || 'Clínico Geral',
+            telefone: cur.telefone || '',
+            status: 'Ativo'
+          });
+        }
+      }
+    }
+  } catch {}
+
+  setLocalProfissionais(list);
+  return list;
+};
+
+export const setLocalProfissionais = (lista) => {
+  try {
+    localStorage.setItem('abn_profissionais', JSON.stringify(lista));
+  } catch {}
+};
+
 export const profissionaisService = {
   async getAll() {
     try {
@@ -242,14 +377,50 @@ export const profissionaisService = {
         .select('*')
         .order('nome', { ascending: true });
 
-      if (error || !data || data.length === 0) return null;
-      return data;
-    } catch {
-      return null;
+      if (!error && Array.isArray(data) && data.length > 0) {
+        setLocalProfissionais(data);
+        return data;
+      }
+    } catch (err) {
+      console.warn('Erro ao consultar profissionais no Supabase:', err);
     }
+
+    // Fallback no cache local
+    return getLocalProfissionais();
   },
 
   async save(prof) {
+    const local = getLocalProfissionais();
+    const id = prof.id || Date.now();
+    const profNormalizado = { ...prof, id };
+
+    const idx = local.findIndex(p => String(p.id) === String(id));
+    let updatedLocal;
+    if (idx >= 0) {
+      updatedLocal = [...local];
+      updatedLocal[idx] = profNormalizado;
+    } else {
+      updatedLocal = [...local, profNormalizado];
+    }
+    setLocalProfissionais(updatedLocal);
+
+    // Se foram informados e-mail e senha, cria/atualiza a conta de acesso para login do médico
+    if (prof.email) {
+      try {
+        await usuariosService.create({
+          nome: prof.nome,
+          email: prof.email,
+          senha: prof.senha || '123456',
+          cargo: 'medico',
+          especialidade: prof.especialidade || 'Clínico Geral',
+          telefone: prof.telefone || null,
+          ativo: prof.status !== 'Inativo'
+        });
+      } catch (uErr) {
+        console.warn('Erro ao criar conta de usuário vinculada ao profissional:', uErr);
+      }
+    }
+
     try {
       const payload = {
         nome: prof.nome,
@@ -257,7 +428,7 @@ export const profissionaisService = {
         telefone: prof.telefone || null,
         status: prof.status || 'Ativo'
       };
-      if (prof.id && typeof prof.id === 'number' && prof.id < 1000000) {
+      if (prof.id && typeof prof.id === 'number' && prof.id < 1000000000) {
         payload.id = prof.id;
       }
       const { data, error } = await supabase
@@ -266,41 +437,72 @@ export const profissionaisService = {
         .select();
 
       if (error) throw error;
-      return (data && data[0]) ? data[0] : prof;
+      const salvo = (data && data[0]) ? { ...data[0], email: prof.email } : profNormalizado;
+      const finalLocal = updatedLocal.map(p => (String(p.id) === String(id) || String(p.id) === String(salvo.id)) ? salvo : p);
+      setLocalProfissionais(finalLocal);
+      return salvo;
     } catch (err) {
-      console.error('[Supabase] Erro ao salvar profissional:', err);
-      return prof;
+      console.warn('[Supabase] Aviso ao salvar profissional (salvo no cache local):', err);
+      return profNormalizado;
     }
   },
 
   async delete(id) {
+    // 1. Remove do cache local imediatamente (fonte da verdade)
+    const local = getLocalProfissionais();
+    const filtered = local.filter(p => String(p.id) !== String(id));
+    setLocalProfissionais(filtered);
+
+    // 2. Tenta remover do Supabase caso exista no banco
     try {
       const { error } = await supabase.from('profissionais').delete().eq('id', id);
-      if (error) throw error;
+      if (error) {
+        console.warn('[Supabase] Erro ao excluir do banco (já removido localmente):', error.message);
+      }
       return true;
     } catch (err) {
-      console.error('[Supabase] Erro ao excluir profissional:', err);
-      return false;
+      console.warn('[Supabase] Erro ao excluir profissional do banco:', err);
+      return true;
     }
   }
 };
 
+// --- localStorage helpers para consultas ---
+const getLocalConsultas = () => {
+  try {
+    const raw = localStorage.getItem('abn_consultas');
+    if (raw) return JSON.parse(raw);
+  } catch {}
+  return [];
+};
+const setLocalConsultas = (lista) => {
+  try { localStorage.setItem('abn_consultas', JSON.stringify(lista)); } catch {}
+};
+
+export { getLocalConsultas };
+
 export const consultasService = {
   async getAll() {
+    // Se o cache local já foi inicializado (chave existe), usar ele como fonte da verdade
+    // Isso garante que exclusões feitas pelo usuário não sejam desfeitas pelo Supabase
+    const cacheRaw = localStorage.getItem('abn_consultas');
+    if (cacheRaw !== null) {
+      // Cache existe: retorna ele imediatamente, depois sincroniza em background se quiser
+      try { return JSON.parse(cacheRaw); } catch {}
+    }
+    // Primeira vez (sem cache): busca do Supabase para popular o cache
     try {
       const { data, error } = await supabase
         .from('consultas')
         .select('*')
         .order('data', { ascending: false });
 
-      if (error) {
-        if (localStorage.getItem('abn_sistema_limpo') === 'true') return [];
-        return null;
-      }
-      if (data) return data;
-      return [];
+      if (error) throw error;
+      const lista = Array.isArray(data) ? data : [];
+      setLocalConsultas(lista);
+      return lista;
     } catch {
-      return localStorage.getItem('abn_sistema_limpo') === 'true' ? [] : null;
+      return [];
     }
   },
 
@@ -329,6 +531,12 @@ export const consultasService = {
       if (error) throw error;
       const salvo = (data && data[0]) ? data[0] : consulta;
 
+      // Atualiza cache local
+      const cache = getLocalConsultas();
+      const idx = cache.findIndex(c => String(c.id) === String(salvo.id));
+      if (idx >= 0) cache[idx] = salvo; else cache.unshift(salvo);
+      setLocalConsultas(cache);
+
       // INTEGRAÇÃO FINANCEIRA AUTOMÁTICA:
       // Se a consulta possui valor particular (ex: R$ 150), lança a fatura no Financeiro
       if (Number(salvo.valor) > 0) {
@@ -353,11 +561,21 @@ export const consultasService = {
       return salvo;
     } catch (err) {
       console.error('[Supabase] Erro ao salvar consulta:', err);
-      return consulta;
+      // Fallback: salva só no cache local
+      const cache = getLocalConsultas();
+      const tmpId = consulta.id || Date.now();
+      const salvo = { ...consulta, id: tmpId };
+      const idx = cache.findIndex(c => String(c.id) === String(tmpId));
+      if (idx >= 0) cache[idx] = salvo; else cache.unshift(salvo);
+      setLocalConsultas(cache);
+      return salvo;
     }
   },
 
   async delete(id) {
+    // Remove do cache local imediatamente
+    const cache = getLocalConsultas().filter(c => String(c.id) !== String(id));
+    setLocalConsultas(cache);
     try {
       const { error } = await supabase.from('consultas').delete().eq('id', id);
       if (error) throw error;
@@ -368,40 +586,202 @@ export const consultasService = {
       return true;
     } catch (err) {
       console.error('[Supabase] Erro ao excluir consulta:', err);
-      return false;
+      return false; // já foi removido do cache local
     }
+  },
+
+  async deleteAll() {
+    setLocalConsultas([]);
+    try {
+      await supabase.from('consultas').delete().neq('id', 0);
+    } catch {}
   }
+};
+
+// ==========================================
+// CURSOS E ATIVIDADES
+// ==========================================
+
+export const INITIAL_CURSOS = [
+  { 
+    id: 1, 
+    nome: 'Corte e Costura', 
+    categoria: 'Artesanato e Ofícios',
+    professor: 'Maria Joaquina', 
+    horario: 'Seg/Qua - 14:00 às 16:00',
+    inscritos: 0,
+    vagas: 30,
+    status: 'Ativo',
+    cor: '#ec4899',
+    turmas: []
+  },
+  { 
+    id: 2, 
+    nome: 'Informática Básica', 
+    categoria: 'Educação e Tecnologia',
+    professor: 'Carlos Eduardo', 
+    horario: 'Ter/Qui - 09:00 às 11:00',
+    inscritos: 0,
+    vagas: 20,
+    status: 'Ativo',
+    cor: '#3b82f6',
+    turmas: []
+  },
+  { 
+    id: 3, 
+    nome: 'Natação', 
+    categoria: 'Esporte',
+    professor: 'Ana Clara', 
+    horario: 'Sexta - 14:00 às 17:00',
+    inscritos: 0,
+    vagas: 30,
+    status: 'Ativo',
+    cor: '#eab308',
+    turmas: []
+  },
+  { 
+    id: 4, 
+    nome: 'Inglês Instrumental', 
+    categoria: 'Educação e Tecnologia',
+    professor: 'Roberto Carlos', 
+    horario: 'Seg/Qua - 19:00 às 20:30',
+    inscritos: 0,
+    vagas: 25,
+    status: 'Ativo',
+    cor: '#10b981',
+    turmas: []
+  },
+  { 
+    id: 5, 
+    nome: 'Hidroginástica', 
+    categoria: 'Esporte',
+    professor: 'Dona Benta', 
+    horario: 'Sábado - 09:00 às 12:00',
+    inscritos: 0,
+    vagas: 15,
+    status: 'Ativo',
+    cor: '#f97316',
+    turmas: []
+  },
+  { id: 6, nome: 'Psicologia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4', turmas: [] },
+  { id: 7, nome: 'Psicopedagogia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4', turmas: [] },
+  { id: 8, nome: 'Neuropsicologia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4', turmas: [] },
+  { id: 9, nome: 'Fisioterapia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4', turmas: [] },
+  { id: 10, nome: 'Clínico Geral', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4', turmas: [] },
+  { id: 11, nome: 'Ortopedia', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4', turmas: [] },
+  { id: 12, nome: 'Pediatria', categoria: 'Saúde', professor: 'A definir', horario: 'A definir', inscritos: 0, vagas: 20, status: 'Ativo', cor: '#06b6d4', turmas: [] }
+];
+
+const getLocalCursos = () => {
+  try {
+    const raw = localStorage.getItem('abn_cursos');
+    if (raw !== null) return JSON.parse(raw);
+  } catch {}
+  return [];
+};
+
+export { getLocalCursos };
+
+const setLocalCursos = (cursos) => {
+  try {
+    localStorage.setItem('abn_cursos', JSON.stringify(cursos));
+  } catch {}
+};
+
+const normalizeCurso = (c) => {
+  let turmas = [];
+  if (Array.isArray(c.turmas)) {
+    turmas = c.turmas;
+  } else if (typeof c.turmas === 'string') {
+    try {
+      const parsed = JSON.parse(c.turmas);
+      if (Array.isArray(parsed)) turmas = parsed;
+    } catch {}
+  }
+  const vagas = Number(c.vagas) || 30;
+  const inscritos = turmas.length;
+  let status = c.status || 'Ativo';
+  if (status !== 'Pausado') {
+    status = inscritos >= vagas ? 'Lotado' : 'Ativo';
+  }
+  return {
+    ...c,
+    turmas,
+    vagas,
+    inscritos,
+    status
+  };
 };
 
 export const cursosService = {
   async getAll() {
+    // Se o cache local já foi inicializado (chave existe no localStorage), usar como fonte da verdade
+    const cacheRaw = localStorage.getItem('abn_cursos');
+    if (cacheRaw !== null) {
+      try {
+        const parsed = JSON.parse(cacheRaw);
+        return Array.isArray(parsed) ? parsed.map(normalizeCurso) : [];
+      } catch {}
+    }
+
     try {
       const { data, error } = await supabase
         .from('cursos')
         .select('*')
         .order('nome', { ascending: true });
 
-      if (error || !data || data.length === 0) return null;
-      return data;
+      if (error || !data || data.length === 0) {
+        setLocalCursos(INITIAL_CURSOS);
+        return INITIAL_CURSOS.map(normalizeCurso);
+      }
+      const normalizados = data.map(normalizeCurso);
+      setLocalCursos(normalizados);
+      return normalizados;
     } catch {
-      return null;
+      setLocalCursos(INITIAL_CURSOS);
+      return INITIAL_CURSOS.map(normalizeCurso);
     }
   },
 
   async save(curso) {
+    const turmas = Array.isArray(curso.turmas) ? curso.turmas : [];
+    const vagas = Number(curso.vagas) || 30;
+    const inscritos = turmas.length;
+    let status = curso.status || 'Ativo';
+    if (status !== 'Pausado') {
+      status = inscritos >= vagas ? 'Lotado' : 'Ativo';
+    }
+
+    const payload = {
+      nome: curso.nome,
+      categoria: curso.categoria,
+      professor: curso.professor,
+      horario: curso.horario,
+      inscritos: inscritos,
+      vagas: vagas,
+      status: status,
+      cor: curso.cor || '#3b82f6',
+      turmas: turmas
+    };
+
+    const local = getLocalCursos();
+    const cursoNormalizado = {
+      ...curso,
+      ...payload,
+      id: curso.id || Date.now()
+    };
+    const index = local.findIndex(c => String(c.id) === String(curso.id));
+    let updatedLocal;
+    if (index >= 0) {
+      updatedLocal = [...local];
+      updatedLocal[index] = cursoNormalizado;
+    } else {
+      updatedLocal = [cursoNormalizado, ...local];
+    }
+    setLocalCursos(updatedLocal);
+
     try {
-      const payload = {
-        nome: curso.nome,
-        categoria: curso.categoria,
-        professor: curso.professor,
-        horario: curso.horario,
-        inscritos: Number(curso.inscritos) || 0,
-        vagas: Number(curso.vagas) || 30,
-        status: curso.status || 'Ativo',
-        cor: curso.cor || '#3b82f6',
-        turmas: Array.isArray(curso.turmas) ? curso.turmas : []
-      };
-      if (curso.id && typeof curso.id === 'number' && curso.id < 1000000) {
+      if (curso.id && typeof curso.id === 'number' && curso.id < 1000000000) {
         payload.id = curso.id;
       }
       const { data, error } = await supabase
@@ -410,21 +790,28 @@ export const cursosService = {
         .select();
 
       if (error) throw error;
-      return (data && data[0]) ? data[0] : curso;
+      const salvo = (data && data[0]) ? normalizeCurso(data[0]) : cursoNormalizado;
+      const finalLocal = updatedLocal.map(c => (String(c.id) === String(curso.id) || String(c.id) === String(salvo.id)) ? salvo : c);
+      setLocalCursos(finalLocal);
+      return salvo;
     } catch (err) {
-      console.error('[Supabase] Erro ao salvar curso:', err);
-      return curso;
+      console.warn('[Supabase] Aviso ao salvar curso no banco (salvo no cache local):', err);
+      return cursoNormalizado;
     }
   },
 
   async delete(id) {
+    const local = getLocalCursos();
+    const filtered = local.filter(c => String(c.id) !== String(id));
+    setLocalCursos(filtered);
+
     try {
       const { error } = await supabase.from('cursos').delete().eq('id', id);
       if (error) throw error;
       return true;
     } catch (err) {
-      console.error('[Supabase] Erro ao excluir curso:', err);
-      return false;
+      console.warn('[Supabase] Erro ao excluir curso no banco:', err);
+      return true;
     }
   }
 };
@@ -569,6 +956,21 @@ export const usuariosService = {
 
     const updatedList = [savedUser, ...localList.filter(u => u.email !== savedUser.email)];
     setLocalUsuarios(updatedList);
+
+    // Se o usuário criado for do tipo 'medico', cadastra ou sincroniza automaticamente como Profissional
+    if (payload.cargo === 'medico') {
+      try {
+        await profissionaisService.save({
+          nome: payload.nome,
+          especialidade: payload.especialidade || 'Clínico Geral',
+          telefone: payload.telefone || null,
+          status: 'Ativo'
+        });
+      } catch (pErr) {
+        console.warn('Erro ao sincronizar médico na tabela de profissionais:', pErr);
+      }
+    }
+
     return savedUser;
   },
 
@@ -832,24 +1234,27 @@ export const systemService = {
   async resetAll() {
     try {
       // 1. Apaga agendamentos de teste
-      await supabase.from('consultas').delete().neq('id', 0);
+      await supabase.from('consultas').delete().gte('id', 0);
     } catch {}
     try {
       // 2. Apaga faturas antigas
-      await supabase.from('faturas').delete().neq('num_ordem', 0);
+      await supabase.from('faturas').delete().gte('num_ordem', 0);
     } catch {}
     try {
       // 3. Apaga sócios antigos de demonstração
-      await supabase.from('socios').delete().neq('codigo', 0);
+      await supabase.from('socios').delete().gte('id', 0);
     } catch {}
     try {
       // 4. Apaga prontuários
-      await supabase.from('prontuarios').delete().neq('id', 0);
+      await supabase.from('prontuarios').delete().gte('id', 0);
     } catch {}
 
     try {
       localStorage.setItem('abn_sistema_limpo', 'true');
+      localStorage.setItem('abn_socios', JSON.stringify([]));
+      localStorage.setItem('abn_profissionais', JSON.stringify([]));
       localStorage.removeItem('abn_prontuarios');
+      localStorage.removeItem('abn_cursos');
     } catch {}
 
     return true;
