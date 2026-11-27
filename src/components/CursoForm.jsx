@@ -5,6 +5,7 @@ const CursoForm = ({ onClose, onSave, initialData = null }) => {
   const [nome, setNome] = useState(initialData?.nome || '');
   const [categoria, setCategoria] = useState(initialData?.categoria || '');
   const [professor, setProfessor] = useState(initialData?.professor || '');
+  const [duracao, setDuracao] = useState(initialData?.duracao || '6 meses');
   const [corSelecionada, setCorSelecionada] = useState(initialData?.cor || '#ec4899');
   const [dias, setDias] = useState(initialData?.horario?.split(' - ')[0] || '');
   const [horaInicio, setHoraInicio] = useState(initialData?.horario?.match(/\d{2}:\d{2}/g)?.[0] || '');
@@ -23,6 +24,7 @@ const CursoForm = ({ onClose, onSave, initialData = null }) => {
       nome,
       categoria,
       professor,
+      duracao: duracao || 'Contínuo',
       horario: `${dias} - ${horaInicio} às ${horaFim}`,
       inscritos: Array.isArray(initialData?.turmas) ? initialData.turmas.length : (Number(initialData?.inscritos) || 0),
       vagas: parseInt(vagas) || 30,
@@ -129,19 +131,34 @@ const CursoForm = ({ onClose, onSave, initialData = null }) => {
                 }} 
               />
             </div>
-            
+
             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 500 }}>Cor do Tema</label>
-              <div style={{ display: 'flex', gap: '8px' }}>
-                {['#ec4899', '#3b82f6', '#eab308', '#10b981', '#f97316', '#a855f7'].map(cor => (
-                  <div key={cor} style={{ 
-                    width: '32px', height: '32px', borderRadius: '50%', background: cor, 
-                    cursor: 'pointer', border: corSelecionada === cor ? '2px solid white' : '2px solid transparent' 
-                  }}
-                  onClick={() => setCorSelecionada(cor)}
-                  ></div>
-                ))}
-              </div>
+              <label style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 500 }}>⏳ Duração da Turma</label>
+              <input 
+                type="text" 
+                placeholder="Ex: 3 meses, 6 meses, 1 ano, 40 horas..."
+                value={duracao}
+                onChange={e => setDuracao(e.target.value)}
+                style={{ 
+                  background: 'rgba(0,0,0,0.2)', border: '1px solid var(--border-color)', 
+                  padding: '10px 12px', borderRadius: '6px', color: 'white',
+                  outline: 'none', fontSize: '0.95rem', width: '100%', boxSizing: 'border-box'
+                }} 
+              />
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label style={{ color: 'var(--text-secondary)', fontSize: '0.85rem', fontWeight: 500 }}>Cor do Tema</label>
+            <div style={{ display: 'flex', gap: '8px' }}>
+              {['#ec4899', '#3b82f6', '#eab308', '#10b981', '#f97316', '#a855f7'].map(cor => (
+                <div key={cor} style={{ 
+                  width: '32px', height: '32px', borderRadius: '50%', background: cor, 
+                  cursor: 'pointer', border: corSelecionada === cor ? '2px solid white' : '2px solid transparent' 
+                }}
+                onClick={() => setCorSelecionada(cor)}
+                ></div>
+              ))}
             </div>
           </div>
 

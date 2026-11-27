@@ -205,10 +205,15 @@ const Cursos = () => {
                     <Calendar size={14} color="var(--accent-primary)" />
                     {curso.horario.split(' - ')[0]}
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text-secondary)', fontSize: '0.85rem', marginBottom: curso.duracao ? '8px' : '0' }}>
                     <Clock size={14} color="var(--accent-primary)" />
                     {curso.horario.split(' - ')[1]}
                   </div>
+                  {curso.duracao && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#4ade80', fontSize: '0.82rem', fontWeight: 500 }}>
+                      <span>⏳ Duração:</span> {curso.duracao}
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ marginTop: 'auto' }}>

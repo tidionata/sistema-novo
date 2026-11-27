@@ -174,7 +174,9 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
               <div style={{ width: 14, height: 14, borderRadius: '50%', background: curso.cor || '#ec4899', boxShadow: `0 0 10px ${curso.cor || '#ec4899'}` }}></div>
               <h2 style={{ fontSize: '1.4rem', margin: 0, fontWeight: 700 }}>Turma: {curso.nome}</h2>
             </div>
-            <p className="subtitle" style={{ margin: 0, paddingLeft: '26px' }}>Professor(a): {curso.professor} • {curso.horario}</p>
+            <p className="subtitle" style={{ margin: 0, paddingLeft: '26px' }}>
+              Professor(a): {curso.professor} • {curso.horario} {curso.duracao ? `• Duração: ${curso.duracao}` : ''}
+            </p>
           </div>
           <button 
             onClick={onClose} 
