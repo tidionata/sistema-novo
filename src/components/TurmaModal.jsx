@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { X, Search, User, Trash2, Plus, Check, CheckCircle, AlertCircle } from 'lucide-react';
-import { sociosService, cursosService, getLocalSocios } from '../lib/supabase';
+import { X, Search, User, Trash2, Plus, Check, CheckCircle, AlertCircle, DollarSign, Calendar } from 'lucide-react';
+import { sociosService, cursosService, financeiroService, getLocalSocios } from '../lib/supabase';
 
 const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
   const [sociosList, setSociosList] = useState(() => getLocalSocios());
@@ -8,6 +8,8 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
   const [isMatriculando, setIsMatriculando] = useState(false);
   const [pesquisaSocio, setPesquisaSocio] = useState('');
   const [mensagemSucesso, setMensagemSucesso] = useState('');
+  const [valorMensalidade, setValorMensalidade] = useState(curso?.valor || 50);
+  const [diaVencimento, setDiaVencimento] = useState(10);
 
   // Inicializa a lista de alunos com turmas já salvas do curso
   const [alunos, setAlunos] = useState(() => {
@@ -55,13 +57,16 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
       return;
     }
 
+    const valorCobrado = Number(valorMensalidade) || 0;
     const codigoSocio = socio['Código'] || socio.id;
     const novoAluno = {
       id: codigoSocio || Date.now(),
       nome: socio.nNome || socio.nome,
       cpf: socio.CPF || socio.cpf || '',
       matricula: `2026${String(codigoSocio || Math.floor(Math.random() * 9000 + 1000)).padStart(4, '0')}`,
-      dataMatricula: new Date().toLocaleDateString('pt-BR')
+      dataMatricula: new Date().toLocaleDateString('pt-BR'),
+      valorMensal: valorCobrado,
+      diaVencimento: Number(diaVencimento) || 10
     };
 
     const novosAlunos = [novoAluno, ...alunos];
@@ -76,8 +81,37 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
     const salvo = await cursosService.save(cursoAtualizado);
     if (onUpdateCurso) onUpdateCurso(salvo || cursoAtualizado);
 
-    setMensagemSucesso(`Aluno(a) ${novoAluno.nome} matriculado(a) com sucesso!`);
-    setTimeout(() => setMensagemSucesso(''), 3500);
+    // INTEGRAÇÃO FINANCEIRA: Se foi estipulado valor mensal > 0, lança no Financeiro
+    if (valorCobrado > 0) {
+      try {
+        const hoje = new Date();
+        const ano = hoje.getFullYear();
+        const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+        const dia = String(Number(diaVencimento) || 10).padStart(2, '0');
+        const dataVenc = `${ano}-${mes}-${dia}`;
+        const numOrdemFatura = Number(curso.id) * 100000 + Number(codigoSocio || Date.now() % 10000);
+
+        const faturaAtividade = {
+          NumOrdem: numOrdemFatura,
+          NumFatura: Number(codigoSocio || Date.now() % 10000),
+          Duplicata: 1,
+          ValorDuplicata: valorCobrado,
+          dtVencimento: dataVenc,
+          dtPago: null,
+          Descontos: 0,
+          status: 'Pendente',
+          pacienteNome: `${novoAluno.nome} (${curso.nome})`,
+          origem: 'atividade'
+        };
+
+        await financeiroService.save(faturaAtividade);
+      } catch (fErr) {
+        console.warn('Erro ao lançar fatura no financeiro para o curso:', fErr);
+      }
+    }
+
+    setMensagemSucesso(`Aluno(a) ${novoAluno.nome} matriculado(a) com sucesso! ${valorCobrado > 0 ? `Mensalidade de R$ ${valorCobrado.toFixed(2)} lançada no Financeiro.` : ''}`);
+    setTimeout(() => setMensagemSucesso(''), 4500);
     setPesquisaSocio('');
   };
 
@@ -201,6 +235,74 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
               </button>
             </div>
             
+            {/* Configuração de Mensalidade e Vencimento da Matrícula */}
+            <div style={{
+              display: 'grid',
+              gridTemplateColumns: '1fr 1fr',
+              gap: '12px',
+              marginBottom: '14px',
+              background: 'rgba(0,0,0,0.2)',
+              padding: '12px',
+              borderRadius: '8px',
+              border: '1px solid rgba(255,255,255,0.06)'
+            }}>
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '4px', fontWeight: 600 }}>
+                  💰 Mensalidade a Pagar (R$ / mês)
+                </label>
+                <div style={{ position: 'relative' }}>
+                  <span style={{ position: 'absolute', left: 10, top: 8, color: '#4ade80', fontSize: '0.85rem', fontWeight: 'bold' }}>R$</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="Ex: 80.00"
+                    value={valorMensalidade}
+                    onChange={(e) => setValorMensalidade(e.target.value)}
+                    style={{
+                      width: '100%',
+                      background: 'rgba(0,0,0,0.3)',
+                      border: '1px solid var(--border-color)',
+                      padding: '8px 12px 8px 34px',
+                      borderRadius: '6px',
+                      color: 'white',
+                      fontWeight: 600,
+                      outline: 'none',
+                      boxSizing: 'border-box',
+                      fontSize: '0.9rem'
+                    }}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '4px', fontWeight: 600 }}>
+                  📅 Dia do Vencimento Mensal
+                </label>
+                <select
+                  value={diaVencimento}
+                  onChange={(e) => setDiaVencimento(e.target.value)}
+                  style={{
+                    width: '100%',
+                    background: '#1a1d24',
+                    border: '1px solid var(--border-color)',
+                    padding: '8px 12px',
+                    borderRadius: '6px',
+                    color: 'white',
+                    outline: 'none',
+                    boxSizing: 'border-box',
+                    fontSize: '0.9rem'
+                  }}
+                >
+                  <option value="5">Dia 05 de cada mês</option>
+                  <option value="10">Dia 10 de cada mês</option>
+                  <option value="15">Dia 15 de cada mês</option>
+                  <option value="20">Dia 20 de cada mês</option>
+                  <option value="25">Dia 25 de cada mês</option>
+                </select>
+              </div>
+            </div>
+
             <div style={{ position: 'relative', marginBottom: '14px' }}>
               <Search size={16} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--text-secondary)' }} />
               <input
@@ -306,6 +408,7 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
               <tr>
                 <th style={{ padding: '12px 24px', fontWeight: 600, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)' }}>Aluno</th>
                 <th style={{ padding: '12px 24px', fontWeight: 600, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)' }}>Matrícula</th>
+                <th style={{ padding: '12px 24px', fontWeight: 600, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)' }}>Mensalidade</th>
                 <th style={{ padding: '12px 24px', fontWeight: 600, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)' }}>Data Matrícula</th>
                 <th style={{ padding: '12px 24px', fontWeight: 600, color: 'var(--text-secondary)', borderBottom: '1px solid var(--border-color)', width: '80px', textAlign: 'center' }}>Ações</th>
               </tr>
@@ -322,6 +425,12 @@ const TurmaModal = ({ curso, onClose, onUpdateCurso }) => {
                     </div>
                   </td>
                   <td style={{ padding: '12px 24px', color: 'var(--text-secondary)' }}>{aluno.matricula}</td>
+                  <td style={{ padding: '12px 24px', color: '#4ade80', fontWeight: 600 }}>
+                    R$ {(Number(aluno.valorMensal) || 0).toFixed(2).replace('.', ',')}
+                    <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 'normal', display: 'block' }}>
+                      Venc. todo dia {aluno.diaVencimento || 10}
+                    </span>
+                  </td>
                   <td style={{ padding: '12px 24px', color: 'var(--text-secondary)' }}>{aluno.dataMatricula}</td>
                   <td style={{ padding: '12px 24px', textAlign: 'center' }}>
                     <button 

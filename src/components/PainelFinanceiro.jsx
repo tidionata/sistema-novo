@@ -3,7 +3,7 @@ import {
   CreditCard, Search, AlertTriangle, CheckCircle, FileText, 
   Printer, Copy, RefreshCw, DollarSign, ArrowUpRight, TrendingUp, Calendar, Check 
 } from 'lucide-react';
-import { financeiroService, sociosService, consultasService } from '../lib/supabase';
+import { financeiroService, sociosService, consultasService, cursosService } from '../lib/supabase';
 
 const parseFaturaDate = (dtValue) => {
   if (!dtValue) return null;
@@ -68,15 +68,18 @@ const PainelFinanceiro = () => {
     Promise.all([
       financeiroService.getAll(),
       sociosService.getAll(),
-      consultasService.getAll()
-    ]).then(([fats, socs, cons]) => {
+      consultasService.getAll(),
+      cursosService.getAll()
+    ]).then(([fats, socs, cons, curss]) => {
       const listaFaturas = fats || [];
       const listaConsultas = cons || [];
+      const listaCursos = curss || [];
       if (socs) setSociosList(socs);
       if (cons) setConsultasList(listaConsultas);
 
-      // Garante que qualquer consulta agendada ou concluída com valor > 0 apareça no financeiro
       const faturasSincronizadas = [...listaFaturas];
+
+      // 1. Sincroniza faturas de consultas médicas
       listaConsultas.forEach(c => {
         if (Number(c.valor) > 0) {
           const jaExiste = faturasSincronizadas.some(f => 
@@ -93,10 +96,41 @@ const PainelFinanceiro = () => {
               dtPago: (c.status === 'Concluído' || c.status === 'Atendido') ? c.data : null,
               Descontos: 0,
               status: (c.status === 'Concluído' || c.status === 'Atendido') ? 'Pago' : 'Pendente',
-              pacienteNome: c.paciente,
+              pacienteNome: `${c.paciente} (Consulta)`,
               origem: 'consulta'
             });
           }
+        }
+      });
+
+      // 2. Sincroniza faturas de mensalidades de atividades / cursos
+      listaCursos.forEach(curso => {
+        if (Array.isArray(curso.turmas)) {
+          curso.turmas.forEach(aluno => {
+            const val = Number(aluno.valorMensal) || 0;
+            if (val > 0) {
+              const numOrdem = Number(curso.id) * 100000 + Number(aluno.id || 1);
+              const jaExiste = faturasSincronizadas.some(f => Number(f.NumOrdem) === numOrdem);
+              if (!jaExiste) {
+                const hoje = new Date();
+                const ano = hoje.getFullYear();
+                const mes = String(hoje.getMonth() + 1).padStart(2, '0');
+                const dia = String(Number(aluno.diaVencimento) || 10).padStart(2, '0');
+                faturasSincronizadas.unshift({
+                  NumOrdem: numOrdem,
+                  NumFatura: Number(aluno.id || 1),
+                  Duplicata: 1,
+                  ValorDuplicata: val,
+                  dtVencimento: `${ano}-${mes}-${dia}`,
+                  dtPago: null,
+                  Descontos: 0,
+                  status: 'Pendente',
+                  pacienteNome: `${aluno.nome} (${curso.nome})`,
+                  origem: 'atividade'
+                });
+              }
+            }
+          });
         }
       });
 
